@@ -1,0 +1,30 @@
+:root {
+  --ink: #1f2933; --muted: #6b7785; --line: #dde3ea; --bg: #f4f6f8; --panel: #fff;
+  --accent: #0f766e; --accent-dark: #0b5d57;
+  --high: #b42318; --high-bg: #fde8e6; --med: #9a6700; --med-bg: #fdf1d6; --low: #3b6e3b; --low-bg: #e4f2e4;
+}
+body { font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+.topbar { background: var(--panel); border-bottom: 1px solid var(--line); padding: 1rem 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1.25rem; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1rem 1.25rem; height: 100%; }
+.stat-num { font-size: 2rem; font-weight: 600; line-height: 1.1; }
+.stat-label { color: var(--muted); font-size: .85rem; }
+.stat-high .stat-num { color: var(--high); }
+.btn-accent { background: var(--accent); color: #fff; border: 0; }
+.btn-accent:hover, .btn-accent:focus-visible { background: var(--accent-dark); color: #fff; }
+.form-control:focus, .form-select:focus { border-color: var(--accent); box-shadow: 0 0 0 .2rem rgba(15,118,110,.2); }
+.badge-pill { display: inline-block; padding: .2rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 500; }
+.p-High { color: var(--high); background: var(--high-bg); }
+.p-Medium { color: var(--med); background: var(--med-bg); }
+.p-Low { color: var(--low); background: var(--low-bg); }
+.cat-tag { font-size: .85rem; white-space: nowrap; }
+.ticket-title { font-weight: 500; }
+.ticket-meta { color: var(--muted); font-size: .8rem; }
+.ticket-desc { color: var(--muted); font-size: .85rem; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conf { color: var(--muted); font-size: .72rem; }
+.status-select { min-width: 8.5rem; }
+.bar-row { display: grid; grid-template-columns: 9rem 1fr 2.5rem; gap: .75rem; align-items: center; margin-bottom: .5rem; font-size: .88rem; }
+.bar-track { background: #eceff3; border-radius: 3px; height: .6rem; overflow: hidden; }
+.bar-fill { background: var(--accent); height: 100%; transition: width .3s ease; }
+@media (max-width: 575px) { .bar-row { grid-template-columns: 7rem 1fr 2rem; } }
+@media (prefers-reduced-motion: reduce) { .bar-fill { transition: none; } }
