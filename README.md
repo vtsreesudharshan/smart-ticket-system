@@ -1,264 +1,238 @@
 # AI-Powered Smart Support Ticket Management System
 
-A web application where customers submit support tickets and a trained machine-learning model
-automatically **classifies each ticket into one of 5 categories** and **predicts its priority**
-(Low / Medium / High). Agents manage tickets on a dashboard.
-
-**Stack:** Flask (REST API) · SQLite · scikit-learn (TF-IDF + Logistic Regression) · Bootstrap 5 + vanilla JavaScript
-
----
+Flask + SQLite + scikit-learn web app with OpenTelemetry observability.
+Customers submit support tickets; a trained ML model classifies each one into one of 5
+categories and predicts a priority (Low / Medium / High). Agents filter tickets, update their
+status and correct wrong AI predictions from a dashboard.
 
 ## Features
 
-- Create tickets through a form; validation errors are shown next to the field that caused them
-- Automatic **category** (Technical Issue, Billing, Account Access, Feature Request, General Query)
-  and **priority** prediction, each stored with the model's confidence
+- Ticket submission through a web form and a REST API, with strict input validation
+- Automatic **category** and **priority** prediction (TF-IDF + scikit-learn classifier)
 - Rule-based safety net that escalates emergency wording (outage, hacked, urgent...) to High
-- Dashboard with live statistics, category filters, priority filter, search and pagination
-- Change ticket status (Open / In Progress / Resolved), delete tickets, export the current list as CSV
-- JSON REST API with consistent error responses
-- pytest suite for the API and the model
+- Dashboard with filtering, status updates, manual correction of AI predictions and statistics
+- **OpenTelemetry traces, metrics and logs** for requests, the ML step and database queries
+- pytest suites for the API, the model and the telemetry
 
-## How it works
+## Architecture / flow
 
 ```
-Browser (Bootstrap + JS)
+Browser (dashboard)
    |  fetch() JSON
    v
 Flask REST API (app.py) --validate--> validators.py
    |
-   |-- POST /api/tickets --> ml/predict.py (TF-IDF + Logistic Regression + urgency rules)
+   |-- POST /api/tickets --> ml/predict.py (TF-IDF + model + urgency rules)
    |
    v
-SQLite (tickets.db, schema.sql)  <--  GET /api/stats for the dashboard statistics
+SQLite (tickets.db, schema.sql)  <--  GET /api/stats for dashboard analytics
+
+Telemetry:  app --OTLP--> OpenTelemetry Collector --> Jaeger (traces) / console (metrics, logs)
+            or, without Docker:  app --> terminal (console exporters)
 ```
+
+Request flow for `POST /api/tickets`:
+JSON body -> validate -> ML classify (category + priority) -> rule-based escalation ->
+INSERT into SQLite -> `201` JSON response.
 
 ## Project structure
 
 ```
-smart-ticket-system/
-├── app.py                  Flask app factory, REST routes, error handlers
-├── db.py                   SQLite connection helpers, schema initialisation
-├── validators.py           Input validation for create / update
-├── schema.sql              Database schema (applied automatically at start-up)
-├── requirements.txt        Python dependencies
-├── ml/
-│   ├── generate_dataset.py Builds data/tickets_dataset.csv (1,500 labelled tickets)
-│   ├── train_model.py      Trains, evaluates and saves models/ticket_model.joblib
-│   └── predict.py          Loads the model; classify(title, description)
-├── data/tickets_dataset.csv
-├── models/ticket_model.joblib
-├── templates/index.html    Dashboard page (its CSS and JavaScript are inline)
-├── static/                 Earlier version of the CSS/JS; not used by the current page
-└── tests/test_api.py       pytest suite (API + model)
+app.py                       Flask app factory, REST routes, error handlers
+db.py                        SQLite helpers, schema init, traced connection wrapper
+validators.py                Input validation for create / update
+schema.sql                   Database schema
+telemetry.py                 OpenTelemetry setup (traces, metrics, logs) + metric instruments
+ml/generate_dataset.py       Builds data/tickets_dataset.csv (1500 labelled tickets)
+ml/train_model.py            Trains, compares, evaluates and saves models/ticket_model.joblib
+ml/predict.py                Loads the model; classify(title, description)
+templates/, static/          Dashboard UI
+tests/test_api.py            pytest suite: API + model
+tests/test_telemetry.py      pytest suite: traces, metrics, logs (in-memory exporters)
+observability/               OpenTelemetry Collector config
+docker-compose.observability.yml   Optional local Collector + Jaeger
+requirements.txt             Python dependencies
 ```
-
----
-
-## Prerequisites
-
-- **Python 3.9 or newer** (developed on 3.14, re-tested on 3.12)
-- `pip` (comes with Python)
-- A web browser and an **internet connection** (the page loads Bootstrap, Bootstrap Icons and the
-  Poppins font from a CDN)
 
 ## Setup
 
-Run these from the project folder (the one containing `app.py`).
+Requires Python 3.10 or newer.
 
-**1. Create and activate a virtual environment**
+**Windows (PowerShell)**
 
-| System | Commands |
-|---|---|
-| Windows (PowerShell) | `python -m venv venv` then `venv\Scripts\Activate.ps1` |
-| Windows (Command Prompt) | `python -m venv venv` then `venv\Scripts\activate.bat` |
-| macOS / Linux | `python3 -m venv venv` then `source venv/bin/activate` |
-
-Your prompt should now start with `(venv)`.
-
-**2. Install the dependencies**
-
-```bash
+```powershell
+python -m venv venv
+venv\Scripts\activate
 pip install -r requirements.txt
+
+python ml/train_model.py          # trains and saves models/ticket_model.joblib
+python app.py                     # http://127.0.0.1:5000
+python -m pytest -q               # run the tests (expect 12 passed)
 ```
 
-**3. (Optional) Rebuild the dataset and retrain the model**
-
-The repository already includes the dataset and a trained model, so you can skip this step.
-Run it if the model file is missing or if you see a scikit-learn version warning.
+**macOS / Linux**
 
 ```bash
-python ml/generate_dataset.py     # writes data/tickets_dataset.csv
-python ml/train_model.py          # prints evaluation scores, saves models/ticket_model.joblib
-```
+python -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
 
-## Run the application
-
-```bash
+python ml/train_model.py
 python app.py
+python -m pytest -q
 ```
 
-Open **http://127.0.0.1:5000** in your browser. The database file `tickets.db` is created
-automatically on first start. Stop the server with `Ctrl + C`.
-
-## Using the dashboard
-
-1. Click **Create New Ticket** (or **Create Ticket**), fill in name, email, subject and description,
-   then submit. A message shows the category and priority the model assigned.
-2. Each ticket card shows the predicted category with a "% sure" confidence, the priority badge and
-   the status. Use the status dropdown to move a ticket to In Progress or Resolved.
-3. Filter with the **Category** and **Priority** dropdowns or by clicking a chip under
-   **Top Categories**. Use the search box in the top bar to search names, subjects, emails and categories.
-4. Open the **⋮** menu on a ticket to delete it. **Export** downloads the current list as `tickets.csv`.
-
-The sidebar icons, language selector, settings button and avatar in the top bar are visual
-placeholders and do not do anything yet.
-
----
+`ml/generate_dataset.py` is optional: the dataset is already included. A trained model is
+included too, so `train_model.py` is only needed if you change the data or want to retrain.
 
 ## REST API
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | POST | `/api/tickets` | Create a ticket (runs the ML prediction) |
-| GET | `/api/tickets?category=&priority=&status=` | List tickets, newest first; all filters optional |
+| GET | `/api/tickets?category=&priority=&status=` | List / filter |
 | GET | `/api/tickets/<id>` | Get one ticket |
-| PUT / PATCH | `/api/tickets/<id>` | Update `status`, `category`, `priority`, `title` or `description` |
-| DELETE | `/api/tickets/<id>` | Delete a ticket |
-| GET | `/api/stats` | Totals, open / resolved, counts by status and category, high priority |
+| PUT / PATCH | `/api/tickets/<id>` | Update status, category, priority, title, description |
+| DELETE | `/api/tickets/<id>` | Delete |
+| GET | `/api/stats` | Totals, open / resolved, by category, high priority |
 
-Allowed values: **category** = Technical Issue, Billing, Account Access, Feature Request,
-General Query · **priority** = Low, Medium, High · **status** = Open, In Progress, Resolved.
+Errors return JSON `{"error": "...", "details": {...}}` with status 400 / 404 / 405 / 500 / 503.
 
-Field rules for creating a ticket: `customer_name` 2-80 characters, valid `email`,
-`title` 5-120 characters, `description` 10-2000 characters.
-
-### Example requests
-
-Create a ticket (macOS / Linux / Git Bash):
-
-```bash
-curl -X POST http://127.0.0.1:5000/api/tickets \
-  -H "Content-Type: application/json" \
-  -d '{"customer_name":"Asha K","email":"asha@example.com","title":"Charged twice this month","description":"I was charged twice for my subscription, please refund immediately."}'
-```
-
-Create a ticket (Windows PowerShell):
+Example:
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5000/api/tickets `
-  -ContentType "application/json" `
+Invoke-RestMethod -Method Post http://127.0.0.1:5000/api/tickets -ContentType "application/json" `
   -Body '{"customer_name":"Asha K","email":"asha@example.com","title":"Charged twice this month","description":"I was charged twice for my subscription, please refund immediately."}'
 ```
 
-Response (`201 Created`):
+## Observability (OpenTelemetry)
 
-```json
-{
-  "id": 1,
-  "title": "Charged twice this month",
-  "description": "I was charged twice for my subscription, please refund immediately.",
-  "customer_name": "Asha K",
-  "email": "asha@example.com",
-  "category": "Billing",
-  "category_conf": 0.961,
-  "priority": "High",
-  "priority_conf": 0.878,
-  "status": "Open",
-  "created_at": "2026-11-28 15:54:58",
-  "updated_at": "2026-11-28 15:54:58"
-}
+The app emits traces, metrics and logs. Telemetry is enabled by default when you run
+`python app.py`, and disabled automatically under tests.
+
+### Option A: view telemetry in the terminal (no Docker needed)
+
+```powershell
+venv\Scripts\activate
+$env:OTEL_TRACES_EXPORTER="console"
+$env:OTEL_METRICS_EXPORTER="console"
+$env:OTEL_LOGS_EXPORTER="console"
+$env:OTEL_METRIC_EXPORT_INTERVAL="5000"     # push metrics every 5 s (default is 60 s)
+python app.py
 ```
 
-`created_at` and `updated_at` are stored in UTC.
+macOS / Linux: use `export OTEL_TRACES_EXPORTER=console` and so on.
+The `$env:` settings last only for that PowerShell window, so repeat them in each new window.
 
-Other calls:
+### Option B: Collector + Jaeger UI (requires Docker Desktop)
 
-```bash
-curl "http://127.0.0.1:5000/api/tickets?priority=High"          # filter
-curl http://127.0.0.1:5000/api/stats                            # statistics
-curl -X PUT http://127.0.0.1:5000/api/tickets/1 \
-  -H "Content-Type: application/json" -d '{"status":"In Progress"}'
-curl -X DELETE http://127.0.0.1:5000/api/tickets/1
+```powershell
+docker compose -f docker-compose.observability.yml up -d
+python app.py                                # default exporters send to localhost:4317
 ```
 
-### Errors
+- Traces: open http://localhost:16686, choose service `smart-ticket-system`, click **Find Traces**.
+- Metrics and logs: `docker compose -f docker-compose.observability.yml logs -f otel-collector`
+- Stop: `docker compose -f docker-compose.observability.yml down`
 
-Errors are always JSON: `{"error": "...", "details": {...}}`. `details` is present for validation errors.
+Docker only runs this optional telemetry backend. The application itself does not need Docker.
 
-| Status | Meaning |
+### Configuration
+
+| Env var | Purpose |
 |---|---|
-| 400 | Validation failed, invalid filter value, or malformed JSON |
-| 404 | Ticket or route not found |
-| 405 | Method not allowed |
-| 503 | The model file is missing; run `python ml/train_model.py` |
-| 500 | Unexpected server error (details are logged, not returned) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector / backend address (default `http://localhost:4317`) |
+| `OTEL_SERVICE_NAME` | Service name (default `smart-ticket-system`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes, e.g. `deployment.environment=prod` |
+| `OTEL_TRACES_EXPORTER` / `OTEL_METRICS_EXPORTER` / `OTEL_LOGS_EXPORTER` | `otlp` (default), `console` or `none` |
+| `OTEL_METRIC_EXPORT_INTERVAL` | Metric push interval in ms (default 60000) |
+| `OTEL_SDK_DISABLED` | `true` turns all telemetry off |
 
-Example (`400`) for an invalid ticket:
+Telemetry is off when `TESTING` is set; pass `TELEMETRY_ENABLED` in the app config to override.
+If no collector is running, the app keeps working; exports just fail quietly in the background.
 
-```json
-{
-  "error": "Validation failed",
-  "details": {
-    "customer_name": "Name is required (2-80 characters).",
-    "email": "A valid email address is required.",
-    "title": "Title is required (5-120 characters).",
-    "description": "Description is required (10-2000 characters)."
-  }
-}
-```
+### Traces
 
----
+One trace per request: Flask server span -> `ticket.validate` -> `ml.classify`
+(`ml.predict.category`, `ml.predict.priority`) -> one CLIENT span per SQLite query
+(`INSERT tickets`, `COMMIT`, ...). Failed requests record the exception and an ERROR status.
+`/static/*` is not traced.
 
-## Run the tests
+### Metrics
 
-```bash
+In addition to the standard Flask `http.server.*` metrics:
+
+| Metric | Type | Attributes |
+|---|---|---|
+| `ticket.created` | counter | `ticket.category`, `ticket.priority` |
+| `ticket.updated`, `ticket.deleted` | counter | - |
+| `ticket.status_changes` | counter | `ticket.status` (new status) |
+| `ticket.prediction.corrections` | counter | `ticket.field` - agent changed the AI's category / priority |
+| `ticket.validation.failures` | counter | `operation`, `field` |
+| `ticket.count` | gauge | `ticket.status` - current tickets per status |
+| `ml.classification.duration` | histogram (s) | `ml.escalated_by_rule` |
+| `ml.prediction.confidence` | histogram | `ml.target` |
+| `ml.priority.escalations` | counter | rule layer raised priority to High |
+| `db.client.operation.duration` | histogram (s) | `db.operation`, `db.sql.table` |
+
+### Logs
+
+Standard `logging` records are exported over OTLP with `trace_id` / `span_id`, so you can jump
+from a log line to its trace by searching the Trace ID in Jaeger. The console output also shows
+the trace and span ids.
+
+### Privacy
+
+Names, emails, ticket titles / descriptions and SQL bind values are never put in spans, metric
+attributes or logs - only ids, enum values and SQL text with `?` placeholders.
+
+### What to look at
+
+| Question | Where to look |
+|---|---|
+| Is the app slow? | Long spans in Jaeger; `ml.classification.duration`, `db.client.operation.duration` |
+| Is the AI often wrong? | `ticket.prediction.corrections` rising |
+| Is the model unsure? | `ml.prediction.confidence` clustered at low values |
+| Are users sending bad data? | `ticket.validation.failures` by field |
+| Are there errors? | Jaeger tag `error=true`; ERROR log lines |
+
+## Testing
+
+```powershell
 python -m pytest -q
 ```
 
-The suite has 6 tests covering model predictions, ticket creation, validation, malformed JSON,
-the get / update / delete cycle, filters and statistics. Each test uses its own temporary
-database, so your real `tickets.db` is never touched.
+- `tests/test_api.py` - 6 tests: model predictions, ticket creation, validation, bad JSON,
+  get / update / delete, filters and statistics
+- `tests/test_telemetry.py` - 6 tests: correlated traces, SQL spans without bound values,
+  business and ML metrics, prediction-correction metric, log-to-trace correlation, error recording
 
-## Configuration and resetting data
+## ML notes and limitations
 
-- **Database location:** `tickets.db` in the project folder (set in `create_app()` in `app.py`).
-- **Reset all tickets:** stop the server, delete `tickets.db`, start the server again.
-- **Different port:** run `flask --app app run --port 5001`. The page calls the API at the address in
-  the `API_BASE` constant near the top of the script in `templates/index.html`
-  (default `http://127.0.0.1:5000`). Update it to match, or set it to `""` to use the same address as the page.
-- **Debug mode:** `python app.py` starts Flask in debug mode for development. Do not use it in production.
+- Each target (category, priority) has its own scikit-learn pipeline: TF-IDF (unigrams + bigrams)
+  followed by Logistic Regression or Multinomial Naive Bayes. Both are compared with 5-fold
+  cross-validation (macro-F1) and the better one is kept, then checked on a held-out 20% test split.
+- The dataset is **synthetic** (template-generated, 1500 rows, 300 per category) because no public
+  dataset matches the required labels. Category accuracy on its own test split is ~100% because the
+  templates repeat; priority accuracy (~86%, which includes 4% label noise) is the more honest
+  number. Real tickets will score lower.
+- A rule layer escalates emergency wording (outage, hacked, urgent...) to High as a safety net.
+- Next step: retrain on real, anonymised tickets; the pipeline does not change.
+
+## Known limitations
+
+- The dev server runs with `debug=True` and CORS allows all origins (`*`); change both for production.
+- No authentication or user roles.
+- SQLite suits a single instance; there is no pagination on the ticket list.
+- The keyword-based urgency rule can miss unusual wording or over-escalate polite uses of "urgent".
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `Model not found` or HTTP 503 | Run `python ml/train_model.py` to create `models/ticket_model.joblib` |
-| `ModuleNotFoundError: No module named 'ml'` or `'app'` | Run commands from the project folder, the one containing `app.py` |
-| PowerShell says running scripts is disabled | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned`, then activate again, or use Command Prompt |
-| scikit-learn version warning when the app starts | The saved model was trained with another version. Retrain with `python ml/train_model.py` |
-| Page looks unstyled or statistics show "–" | Make sure `python app.py` is running and you opened `http://127.0.0.1:5000`. The page needs internet access for the CDN files |
-| Port 5000 already in use (macOS AirPlay uses it) | Use a different port as described under Configuration |
-| `pip install` fails | Upgrade pip with `python -m pip install --upgrade pip` and try again |
-
----
-
-## Machine-learning notes and limitations
-
-- **Model:** two scikit-learn pipelines (category and priority). Each is a TF-IDF vectoriser
-  (word 1-2-grams) followed by Logistic Regression, chosen over Multinomial Naive Bayes by
-  5-fold cross-validation (macro-F1).
-- **Data:** the dataset is **synthetic** (template-generated, 1,500 rows, 300 per category) because no
-  public dataset matches this label set. Priority labels include 4% random noise.
-- **Scores on its own test split:** category about 100%, priority about 86% (macro-F1 0.87).
-  The category score is inflated because templates repeat: 54% of the test texts also appear in the
-  training set.
-- **Unseen wording:** a quick manual check on 40 natural-language tickets scored roughly 72% for
-  category and 65% for priority. Confidence is lower on wrong predictions, so it can be used to flag
-  tickets for human review.
-- **Rule layer:** the escalation rules only ever raise priority to High. They do not understand
-  negation, so "not urgent" still triggers escalation, and the stored `priority_conf` is the model's
-  confidence before any rule override.
-- **Other limitations:** there is no authentication, CORS allows every origin, and the list endpoint
-  has no server-side pagination. These are suitable for a demo but not for production.
-- **Next step:** replace or extend the dataset with real tickets and retrain. The pipeline does not change.
+| `ModuleNotFoundError: No module named 'opentelemetry'` | Activate the venv and run `pip install -r requirements.txt` |
+| Editor shows "Import opentelemetry could not be resolved" | Select the interpreter inside `venv\` (VS Code: Ctrl+Shift+P -> Python: Select Interpreter) |
+| `docker` is not recognized | Docker is optional. Use Option A, or install Docker Desktop and open a new terminal |
+| "Address already in use" | An earlier copy of the app is still running; stop it with Ctrl+C |
+| Model not found (HTTP 503) | Run `python ml/train_model.py` |
+| Want to reset tickets | Stop the app and delete `tickets.db`; it is recreated automatically |
+| No telemetry visible | Check `OTEL_SDK_DISABLED` is not `true`; try the console exporters (Option A) |
